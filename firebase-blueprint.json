@@ -1,0 +1,315 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized SetuHaul operations coordinator/administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public operational profile linking an authenticated user to a driver or coordinator role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["driver", "coordinator"] },
+        "driverId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user email and phone number.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "Destination warehouse or distribution centre.",
+      "type": "object",
+      "properties": {
+        "facility_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility_name": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 64 },
+        "open_time": { "type": "string", "maxLength": 16 },
+        "close_time": { "type": "string", "maxLength": 16 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "timezone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["facility_id", "facility_name", "city", "open_time", "close_time", "lat", "lng", "timezone", "updatedAt"]
+    },
+    "Dock": {
+      "title": "Dock",
+      "description": "Physical loading bay at a facility.",
+      "type": "object",
+      "properties": {
+        "dock_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dock_code": { "type": "string", "maxLength": 16 },
+        "dock_type": { "type": "string", "enum": ["Standard", "Reefer", "Heavy"] },
+        "dock_status": { "type": "string", "enum": ["active", "reduced_capacity", "breakdown", "maintenance"] },
+        "max_weight_tons": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dock_id", "facility_id", "dock_code", "dock_type", "dock_status", "max_weight_tons", "updatedAt"]
+    },
+    "AppointmentSlot": {
+      "title": "AppointmentSlot",
+      "description": "Time window on a single dock door; enforces one active booking per slot.",
+      "type": "object",
+      "properties": {
+        "slot_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dock_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dock_code": { "type": "string", "maxLength": 16 },
+        "dock_type": { "type": "string", "enum": ["Standard", "Reefer", "Heavy"] },
+        "slot_start_ts": { "type": "string", "maxLength": 40 },
+        "slot_end_ts": { "type": "string", "maxLength": 40 },
+        "slot_status": { "type": "string", "enum": ["open", "held", "confirmed", "in_progress", "completed", "blocked", "maintenance", "breakdown", "reduced_capacity", "no_show"] },
+        "active_appointment_id": { "type": "string", "maxLength": 64 },
+        "active_shipment_id": { "type": "string", "maxLength": 64 },
+        "active_operation_direction": { "type": "string", "enum": ["inbound", "outbound", "transfer", ""] },
+        "held_by_driver_id": { "type": "string", "maxLength": 64 },
+        "hold_expires_ts": { "type": "string", "maxLength": 40 },
+        "event_note": { "type": "string", "maxLength": 200 },
+        "history_shipment_id": { "type": "string", "maxLength": 64 },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slot_id", "facility_id", "dock_id", "dock_code", "dock_type", "slot_start_ts", "slot_end_ts", "slot_status", "version", "updatedAt"]
+    },
+    "Shipment": {
+      "title": "Shipment",
+      "description": "Full-truckload shipment linking driver, vehicle, carrier, origin/destination warehouses, and active dock appointments.",
+      "type": "object",
+      "properties": {
+        "shipment_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carrier_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carrier_name": { "type": "string", "maxLength": 100 },
+        "driver_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driver_name": { "type": "string", "maxLength": 100 },
+        "driver_uid": { "type": "string", "maxLength": 128 },
+        "vehicle_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "registration_number": { "type": "string", "maxLength": 32 },
+        "vehicle_type_code": { "type": "string", "maxLength": 32 },
+        "operation_direction": { "type": "string", "enum": ["inbound", "outbound", "transfer"] },
+        "origin_city": { "type": "string", "maxLength": 64 },
+        "origin_facility_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "destination_facility_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "destination_city": { "type": "string", "maxLength": 64 },
+        "customer_name": { "type": "string", "maxLength": 120 },
+        "cargo_type": { "type": "string", "maxLength": 80 },
+        "required_dock_type": { "type": "string", "enum": ["Standard", "Reefer", "Heavy"] },
+        "priority_code": { "type": "string", "enum": ["CRITICAL", "HIGH", "NORMAL", "LOW"] },
+        "original_eta_ts": { "type": "string", "maxLength": 40 },
+        "latest_eta_ts": { "type": "string", "maxLength": 40 },
+        "eta_source": { "type": "string", "enum": ["plan", "driver_declaration", "gps_telemetry", "warehouse_estimate", "ops_override"] },
+        "eta_confidence": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"] },
+        "current_status": { "type": "string", "enum": ["planned", "in_transit", "delayed", "out_for_delivery", "at_gate", "unloading", "completed", "escalated", "no_show", "cancelled"] },
+        "current_appointment_id": { "type": "string", "maxLength": 64 },
+        "current_slot_id": { "type": "string", "maxLength": 64 },
+        "current_dock_code": { "type": "string", "maxLength": 16 },
+        "outbound_appointment_id": { "type": "string", "maxLength": 64 },
+        "outbound_slot_id": { "type": "string", "maxLength": 64 },
+        "outbound_dock_code": { "type": "string", "maxLength": 16 },
+        "next_pickup_deadline_ts": { "type": "string", "maxLength": 40 },
+        "unload_duration_min": { "type": "number" },
+        "gate_in_ts": { "type": "string", "maxLength": 40 },
+        "dock_in_ts": { "type": "string", "maxLength": 40 },
+        "unload_complete_ts": { "type": "string", "maxLength": 40 },
+        "gps_lat": { "type": "number" },
+        "gps_lng": { "type": "number" },
+        "gps_speed_kmh": { "type": "number" },
+        "gps_corridor": { "type": "string", "maxLength": 120 },
+        "delay_minutes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shipment_id", "carrier_id", "driver_id", "driver_name", "vehicle_id", "destination_facility_id", "required_dock_type", "priority_code", "original_eta_ts", "latest_eta_ts", "current_status", "gps_lat", "gps_lng", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Booking record linking a shipment to a specific appointment slot.",
+      "type": "object",
+      "properties": {
+        "appointment_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shipment_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slot_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dock_code": { "type": "string", "maxLength": 16 },
+        "slot_start_ts": { "type": "string", "maxLength": 40 },
+        "slot_end_ts": { "type": "string", "maxLength": 40 },
+        "replaced_appointment_id": { "type": "string", "maxLength": 64 },
+        "appointment_status": { "type": "string", "enum": ["held", "pending_confirmation", "confirmed", "in_progress", "completed", "cancelled", "no_show"] },
+        "is_current": { "type": "boolean" },
+        "booked_by_uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appointment_id", "shipment_id", "slot_id", "facility_id", "dock_code", "slot_start_ts", "slot_end_ts", "appointment_status", "is_current", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Driver exception conversation thread.",
+      "type": "object",
+      "properties": {
+        "thread_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driver_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driver_name": { "type": "string", "maxLength": 100 },
+        "shipment_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "owner_uid": { "type": "string", "maxLength": 128 },
+        "thread_status": { "type": "string", "enum": ["open", "awaiting_driver", "resolved", "escalated"] },
+        "thread_intent": { "type": "string", "maxLength": 80 },
+        "last_message": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["thread_id", "driver_id", "shipment_id", "thread_status", "thread_intent", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside a driver exception thread.",
+      "type": "object",
+      "properties": {
+        "chat_message_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thread_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender_type": { "type": "string", "enum": ["driver", "agent", "coordinator", "system"] },
+        "sender_uid": { "type": "string", "maxLength": 128 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "attachment_url": { "type": "string", "maxLength": 500 },
+        "is_duplicate": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chat_message_id", "thread_id", "sender_type", "body", "is_duplicate", "createdAt"]
+    },
+    "EscalationRecord": {
+      "title": "EscalationRecord",
+      "description": "Structured human hand-off record created whenever guardrails stop automation.",
+      "type": "object",
+      "properties": {
+        "escalation_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shipment_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driver_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thread_id": { "type": "string", "maxLength": 64 },
+        "trigger_reason": { "type": "string", "enum": ["no_feasible_slot", "driver_safety", "penalty_or_commitment", "contradictory_data", "regulated_or_hazmat", "manual_request"] },
+        "severity": { "type": "string", "enum": ["HIGH", "CRITICAL", "MEDIUM"] },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "recommended_action": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "resolution_note": { "type": "string", "maxLength": 500 },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["escalation_id", "shipment_id", "driver_id", "trigger_reason", "severity", "summary", "status", "createdAt", "updatedAt"]
+    },
+    "PushNotification": {
+      "title": "PushNotification",
+      "description": "Real-time notification dispatched to drivers, customers, or warehouse staff.",
+      "type": "object",
+      "properties": {
+        "notification_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "audience": { "type": "string", "enum": ["driver", "customer", "warehouse", "admin"] },
+        "recipient_id": { "type": "string", "maxLength": 128 },
+        "shipment_id": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "enum": ["new_assignment", "schedule_change", "out_for_delivery", "delay_alert", "dock_congestion", "escalation"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "is_read": { "type": "boolean" },
+        "created_by_uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notification_id", "audience", "recipient_id", "category", "title", "message", "is_read", "createdAt"]
+    },
+    "DriverRating": {
+      "title": "DriverRating",
+      "description": "Comprehensive driver performance and customer satisfaction evaluation.",
+      "type": "object",
+      "properties": {
+        "rating_id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shipment_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driver_id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driver_name": { "type": "string", "maxLength": 100 },
+        "customer_name": { "type": "string", "maxLength": 120 },
+        "timeliness_score": { "type": "number" },
+        "accuracy_score": { "type": "number" },
+        "communication_score": { "type": "number" },
+        "customer_satisfaction": { "type": "number" },
+        "overall_score": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 500 },
+        "rated_by_uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rating_id", "shipment_id", "driver_id", "driver_name", "timeliness_score", "accuracy_score", "communication_score", "customer_satisfaction", "overall_score", "rated_by_uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized operations administrators."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public operational user profile."
+    },
+    "/users/{uid}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII storage for user email and phone."
+    },
+    "/facilities/{facilityId}": {
+      "schema": { "$ref": "#/entities/Facility" },
+      "description": "Warehouse and distribution centre metadata."
+    },
+    "/docks/{dockId}": {
+      "schema": { "$ref": "#/entities/Dock" },
+      "description": "Loading dock doors across facilities."
+    },
+    "/appointment_slots/{slotId}": {
+      "schema": { "$ref": "#/entities/AppointmentSlot" },
+      "description": "Atomic dock appointment slots preventing double-booking."
+    },
+    "/shipments/{shipmentId}": {
+      "schema": { "$ref": "#/entities/Shipment" },
+      "description": "Active and historical shipments with live GPS telemetry."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Booking records and replacement audit trail."
+    },
+    "/chat_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Driver exception conversations."
+    },
+    "/chat_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a driver exception thread."
+    },
+    "/escalations/{escalationId}": {
+      "schema": { "$ref": "#/entities/EscalationRecord" },
+      "description": "Human coordinator hand-off queue."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/PushNotification" },
+      "description": "Real-time driver, customer, and warehouse push notifications."
+    },
+    "/driver_ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/DriverRating" },
+      "description": "Driver performance and customer satisfaction ratings."
+    }
+  }
+}

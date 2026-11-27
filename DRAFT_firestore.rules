@@ -1,0 +1,534 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'sreedhar.badhe@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isStr(data.email, 3, 160) &&
+        isStr(data.displayName, 1, 100) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'driverId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isStr(data.displayName, 1, 100) &&
+        data.role in ['driver', 'coordinator'] &&
+        isOptStr(data, 'driverId', 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isStr(data.email, 3, 160) &&
+        isOptStr(data, 'phone', 32) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFacility(data) {
+      return data.keys().hasAll(['facility_id', 'facility_name', 'city', 'open_time', 'close_time', 'lat', 'lng', 'timezone', 'updatedAt']) &&
+        data.keys().hasOnly(['facility_id', 'facility_name', 'city', 'open_time', 'close_time', 'lat', 'lng', 'timezone', 'updatedAt']) &&
+        isValidId(data.facility_id) &&
+        isStr(data.facility_name, 1, 120) &&
+        isStr(data.city, 1, 64) &&
+        isStr(data.open_time, 4, 16) &&
+        isStr(data.close_time, 4, 16) &&
+        data.lat is number &&
+        data.lng is number &&
+        isStr(data.timezone, 1, 32) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDock(data) {
+      return data.keys().hasAll(['dock_id', 'facility_id', 'dock_code', 'dock_type', 'dock_status', 'max_weight_tons', 'updatedAt']) &&
+        data.keys().hasOnly(['dock_id', 'facility_id', 'dock_code', 'dock_type', 'dock_status', 'max_weight_tons', 'updatedAt']) &&
+        isValidId(data.dock_id) &&
+        isValidId(data.facility_id) &&
+        isStr(data.dock_code, 1, 16) &&
+        data.dock_type in ['Standard', 'Reefer', 'Heavy'] &&
+        data.dock_status in ['active', 'reduced_capacity', 'breakdown', 'maintenance'] &&
+        data.max_weight_tons is number &&
+        data.max_weight_tons > 0 &&
+        data.max_weight_tons <= 100 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSlot(data) {
+      return data.keys().hasAll(['slot_id', 'facility_id', 'dock_id', 'dock_code', 'dock_type', 'slot_start_ts', 'slot_end_ts', 'slot_status', 'version', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'slot_id', 'facility_id', 'dock_id', 'dock_code', 'dock_type',
+          'slot_start_ts', 'slot_end_ts', 'slot_status', 'active_appointment_id',
+          'active_shipment_id', 'held_by_driver_id', 'hold_expires_ts',
+          'event_note', 'history_shipment_id', 'version', 'updatedAt'
+        ]) &&
+        isValidId(data.slot_id) &&
+        isValidId(data.facility_id) &&
+        isValidId(data.dock_id) &&
+        isStr(data.dock_code, 1, 16) &&
+        data.dock_type in ['Standard', 'Reefer', 'Heavy'] &&
+        isStr(data.slot_start_ts, 10, 40) &&
+        isStr(data.slot_end_ts, 10, 40) &&
+        data.slot_status in ['open', 'held', 'confirmed', 'in_progress', 'completed', 'blocked', 'maintenance', 'breakdown', 'reduced_capacity', 'no_show'] &&
+        isOptStr(data, 'active_appointment_id', 64) &&
+        isOptStr(data, 'active_shipment_id', 64) &&
+        isOptStr(data, 'held_by_driver_id', 64) &&
+        isOptStr(data, 'hold_expires_ts', 40) &&
+        isOptStr(data, 'event_note', 200) &&
+        isOptStr(data, 'history_shipment_id', 64) &&
+        data.version is int &&
+        data.version >= 1 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShipment(data) {
+      return data.keys().hasAll([
+          'shipment_id', 'carrier_id', 'driver_id', 'driver_name', 'vehicle_id',
+          'destination_facility_id', 'required_dock_type', 'priority_code',
+          'original_eta_ts', 'latest_eta_ts', 'current_status', 'gps_lat', 'gps_lng', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'shipment_id', 'carrier_id', 'carrier_name', 'driver_id', 'driver_name',
+          'driver_uid', 'vehicle_id', 'registration_number', 'vehicle_type_code',
+          'origin_city', 'destination_facility_id', 'customer_name', 'cargo_type',
+          'required_dock_type', 'priority_code', 'original_eta_ts', 'latest_eta_ts',
+          'eta_source', 'eta_confidence', 'current_status', 'current_appointment_id',
+          'current_slot_id', 'current_dock_code', 'next_pickup_deadline_ts',
+          'unload_duration_min', 'gate_in_ts', 'dock_in_ts', 'unload_complete_ts',
+          'gps_lat', 'gps_lng', 'gps_speed_kmh', 'gps_corridor', 'delay_minutes', 'updatedAt'
+        ]) &&
+        isValidId(data.shipment_id) &&
+        isValidId(data.carrier_id) &&
+        isValidId(data.driver_id) &&
+        isStr(data.driver_name, 1, 100) &&
+        isValidId(data.vehicle_id) &&
+        isValidId(data.destination_facility_id) &&
+        data.required_dock_type in ['Standard', 'Reefer', 'Heavy'] &&
+        data.priority_code in ['CRITICAL', 'HIGH', 'NORMAL', 'LOW'] &&
+        isStr(data.original_eta_ts, 10, 40) &&
+        isStr(data.latest_eta_ts, 10, 40) &&
+        data.current_status in ['planned', 'in_transit', 'delayed', 'out_for_delivery', 'at_gate', 'unloading', 'completed', 'escalated', 'no_show', 'cancelled'] &&
+        data.gps_lat is number &&
+        data.gps_lng is number &&
+        isOptStr(data, 'carrier_name', 100) &&
+        isOptStr(data, 'driver_uid', 128) &&
+        isOptStr(data, 'registration_number', 32) &&
+        isOptStr(data, 'vehicle_type_code', 32) &&
+        isOptStr(data, 'origin_city', 64) &&
+        isOptStr(data, 'customer_name', 120) &&
+        isOptStr(data, 'cargo_type', 80) &&
+        isOptStr(data, 'eta_source', 40) &&
+        isOptStr(data, 'eta_confidence', 16) &&
+        isOptStr(data, 'current_appointment_id', 64) &&
+        isOptStr(data, 'current_slot_id', 64) &&
+        isOptStr(data, 'current_dock_code', 16) &&
+        isOptStr(data, 'next_pickup_deadline_ts', 40) &&
+        isOptStr(data, 'gate_in_ts', 40) &&
+        isOptStr(data, 'dock_in_ts', 40) &&
+        isOptStr(data, 'unload_complete_ts', 40) &&
+        isOptStr(data, 'gps_corridor', 120) &&
+        (!('unload_duration_min' in data) || data.unload_duration_min is number) &&
+        (!('gps_speed_kmh' in data) || data.gps_speed_kmh is number) &&
+        (!('delay_minutes' in data) || data.delay_minutes is number) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'appointment_id', 'shipment_id', 'slot_id', 'facility_id', 'dock_code',
+          'slot_start_ts', 'slot_end_ts', 'appointment_status', 'is_current', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appointment_id', 'shipment_id', 'slot_id', 'facility_id', 'dock_code',
+          'slot_start_ts', 'slot_end_ts', 'replaced_appointment_id', 'appointment_status',
+          'is_current', 'booked_by_uid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.appointment_id) &&
+        isValidId(data.shipment_id) &&
+        isValidId(data.slot_id) &&
+        isValidId(data.facility_id) &&
+        isStr(data.dock_code, 1, 16) &&
+        isStr(data.slot_start_ts, 10, 40) &&
+        isStr(data.slot_end_ts, 10, 40) &&
+        isOptStr(data, 'replaced_appointment_id', 64) &&
+        data.appointment_status in ['held', 'pending_confirmation', 'confirmed', 'in_progress', 'completed', 'cancelled', 'no_show'] &&
+        data.is_current is bool &&
+        isOptStr(data, 'booked_by_uid', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll(['thread_id', 'driver_id', 'shipment_id', 'owner_uid', 'thread_status', 'thread_intent', 'updatedAt']) &&
+        data.keys().hasOnly(['thread_id', 'driver_id', 'driver_name', 'shipment_id', 'owner_uid', 'thread_status', 'thread_intent', 'last_message', 'updatedAt']) &&
+        isValidId(data.thread_id) &&
+        isValidId(data.driver_id) &&
+        isValidId(data.shipment_id) &&
+        isStr(data.owner_uid, 1, 128) &&
+        isOptStr(data, 'driver_name', 100) &&
+        data.thread_status in ['open', 'awaiting_driver', 'resolved', 'escalated'] &&
+        isStr(data.thread_intent, 1, 80) &&
+        isOptStr(data, 'last_message', 500) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['chat_message_id', 'thread_id', 'sender_type', 'thread_owner_uid', 'body', 'is_duplicate', 'createdAt']) &&
+        data.keys().hasOnly(['chat_message_id', 'thread_id', 'sender_type', 'sender_uid', 'thread_owner_uid', 'body', 'attachment_url', 'is_duplicate', 'createdAt']) &&
+        isValidId(data.chat_message_id) &&
+        isValidId(data.thread_id) &&
+        data.sender_type in ['driver', 'agent', 'coordinator', 'system'] &&
+        isOptStr(data, 'sender_uid', 128) &&
+        isStr(data.thread_owner_uid, 1, 128) &&
+        isStr(data.body, 1, 2000) &&
+        isOptStr(data, 'attachment_url', 500) &&
+        data.is_duplicate is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEscalation(data) {
+      return data.keys().hasAll(['escalation_id', 'shipment_id', 'driver_id', 'trigger_reason', 'severity', 'summary', 'status', 'created_by_uid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['escalation_id', 'shipment_id', 'driver_id', 'thread_id', 'trigger_reason', 'severity', 'summary', 'recommended_action', 'status', 'resolution_note', 'created_by_uid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.escalation_id) &&
+        isValidId(data.shipment_id) &&
+        isValidId(data.driver_id) &&
+        isOptStr(data, 'thread_id', 64) &&
+        data.trigger_reason in ['no_feasible_slot', 'driver_safety', 'penalty_or_commitment', 'contradictory_data', 'regulated_or_hazmat', 'manual_request'] &&
+        data.severity in ['HIGH', 'CRITICAL', 'MEDIUM'] &&
+        isStr(data.summary, 1, 1000) &&
+        isOptStr(data, 'recommended_action', 500) &&
+        data.status in ['open', 'in_review', 'resolved'] &&
+        isOptStr(data, 'resolution_note', 500) &&
+        isStr(data.created_by_uid, 1, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['notification_id', 'audience', 'recipient_id', 'category', 'title', 'message', 'is_read', 'created_by_uid', 'createdAt']) &&
+        data.keys().hasOnly(['notification_id', 'audience', 'recipient_id', 'shipment_id', 'category', 'title', 'message', 'is_read', 'created_by_uid', 'createdAt']) &&
+        isValidId(data.notification_id) &&
+        data.audience in ['driver', 'customer', 'warehouse', 'admin'] &&
+        isStr(data.recipient_id, 1, 128) &&
+        isOptStr(data, 'shipment_id', 32) &&
+        data.category in ['new_assignment', 'schedule_change', 'out_for_delivery', 'delay_alert', 'dock_congestion', 'escalation'] &&
+        isStr(data.title, 1, 140) &&
+        isStr(data.message, 1, 600) &&
+        data.is_read is bool &&
+        isStr(data.created_by_uid, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRating(data) {
+      return data.keys().hasAll(['rating_id', 'shipment_id', 'driver_id', 'driver_name', 'timeliness_score', 'accuracy_score', 'communication_score', 'customer_satisfaction', 'overall_score', 'rated_by_uid', 'createdAt']) &&
+        data.keys().hasOnly(['rating_id', 'shipment_id', 'driver_id', 'driver_name', 'customer_name', 'timeliness_score', 'accuracy_score', 'communication_score', 'customer_satisfaction', 'overall_score', 'comment', 'rated_by_uid', 'createdAt']) &&
+        isValidId(data.rating_id) &&
+        isValidId(data.shipment_id) &&
+        isValidId(data.driver_id) &&
+        isStr(data.driver_name, 1, 100) &&
+        isOptStr(data, 'customer_name', 120) &&
+        data.timeliness_score is number && data.timeliness_score >= 1 && data.timeliness_score <= 5 &&
+        data.accuracy_score is number && data.accuracy_score >= 1 && data.accuracy_score <= 5 &&
+        data.communication_score is number && data.communication_score >= 1 && data.communication_score <= 5 &&
+        data.customer_satisfaction is number && data.customer_satisfaction >= 1 && data.customer_satisfaction <= 5 &&
+        data.overall_score is number && data.overall_score >= 1 && data.overall_score <= 5 &&
+        isOptStr(data, 'comment', 500) &&
+        isStr(data.rated_by_uid, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Connection Check Document ---
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+    }
+
+    // --- Admins Collection ---
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isBootstrappedAdmin() && isValidId(uid);
+    }
+
+    // --- User Profiles & Split PII Subcollection ---
+    match /users/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'driver' || isAdmin());
+      allow update: if isVerified() && isValidId(uid) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'driverId', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+
+      match /private/{docId} {
+        allow get: if isVerified() && isValidId(uid) && isValidId(docId) && (request.auth.uid == uid || isAdmin());
+        allow create: if isVerified() && isValidId(uid) && isValidId(docId) && isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == uid &&
+          (request.auth.uid == uid || isAdmin()) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(uid));
+        allow update: if isVerified() && isValidId(uid) && isValidId(docId) && isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == existing().uid &&
+          (request.auth.uid == uid || isAdmin()) &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(uid) && isValidId(docId);
+      }
+    }
+
+    // --- Facilities ---
+    match /facilities/{facilityId} {
+      allow get: if isVerified() && isValidId(facilityId);
+      allow list: if isAdmin() || (isVerified() && resource.data.timezone == 'Asia/Kolkata');
+      allow create: if isAdmin() && isValidId(facilityId) && isValidFacility(incoming()) && incoming().facility_id == facilityId && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(facilityId) && isValidFacility(incoming()) && incoming().facility_id == existing().facility_id && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(facilityId);
+    }
+
+    // --- Docks ---
+    match /docks/{dockId} {
+      allow get: if isVerified() && isValidId(dockId);
+      allow list: if isAdmin() || (isVerified() && resource.data.facility_id in ['FAC001', 'FAC002']);
+      allow create: if isAdmin() && isValidId(dockId) && isValidDock(incoming()) && incoming().dock_id == dockId && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(dockId) && isValidDock(incoming()) && incoming().dock_id == existing().dock_id && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(dockId);
+    }
+
+    // --- Appointment Slots (Atomic Concurrency Guard) ---
+    match /appointment_slots/{slotId} {
+      allow get: if isVerified() && isValidId(slotId);
+      allow list: if isAdmin() || (isVerified() && resource.data.facility_id in ['FAC001', 'FAC002']);
+      allow create: if isAdmin() && isValidId(slotId) && isValidSlot(incoming()) && incoming().slot_id == slotId && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(slotId) && isValidSlot(incoming()) &&
+        incoming().slot_id == existing().slot_id &&
+        incoming().facility_id == existing().facility_id &&
+        incoming().dock_id == existing().dock_id &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            // Driver Action: Hold an open slot with strict monotonic version increment
+            existing().slot_status == 'open' &&
+            incoming().slot_status == 'held' &&
+            incoming().version == existing().version + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['slot_status', 'held_by_driver_id', 'hold_expires_ts', 'active_shipment_id', 'version', 'updatedAt'])
+          ) ||
+          (
+            // Driver Action: Confirm a held or open slot atomically
+            existing().slot_status in ['open', 'held'] &&
+            incoming().slot_status == 'confirmed' &&
+            incoming().version == existing().version + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['slot_status', 'active_appointment_id', 'active_shipment_id', 'held_by_driver_id', 'hold_expires_ts', 'version', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // --- Shipments ---
+    match /shipments/{shipmentId} {
+      allow get: if isVerified() && isValidId(shipmentId) && (isAdmin() || existing().driver_uid == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.driver_uid == request.auth.uid);
+      allow create: if isAdmin() && isValidId(shipmentId) && isValidShipment(incoming()) && incoming().shipment_id == shipmentId && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(shipmentId) && isValidShipment(incoming()) &&
+        incoming().shipment_id == existing().shipment_id &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().driver_uid == request.auth.uid &&
+            existing().current_status != 'completed' &&
+            existing().current_status != 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'latest_eta_ts', 'eta_source', 'eta_confidence', 'current_status',
+              'current_appointment_id', 'current_slot_id', 'current_dock_code',
+              'gate_in_ts', 'dock_in_ts', 'unload_complete_ts', 'gps_lat', 'gps_lng',
+              'gps_speed_kmh', 'gps_corridor', 'delay_minutes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(shipmentId);
+    }
+
+    // --- Appointments ---
+    match /appointments/{appointmentId} {
+      allow get: if isVerified() && isValidId(appointmentId) && (isAdmin() || existing().booked_by_uid == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.booked_by_uid == request.auth.uid);
+      allow create: if isVerified() && isValidId(appointmentId) && isValidAppointment(incoming()) &&
+        incoming().appointment_id == appointmentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/appointment_slots/$(incoming().slot_id)) &&
+        exists(/databases/$(database)/documents/shipments/$(incoming().shipment_id)) &&
+        (isAdmin() || incoming().booked_by_uid == request.auth.uid);
+      allow update: if isVerified() && isValidId(appointmentId) && isValidAppointment(incoming()) &&
+        incoming().appointment_id == existing().appointment_id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().booked_by_uid == request.auth.uid &&
+            !(existing().appointment_status in ['completed', 'cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['appointment_status', 'is_current', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(appointmentId);
+    }
+
+    // --- Chat Threads & Messages Subcollection (Master Gate) ---
+    match /chat_threads/{threadId} {
+      allow get: if isVerified() && isValidId(threadId) && (isAdmin() || existing().owner_uid == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.owner_uid == request.auth.uid);
+      allow create: if isVerified() && isValidId(threadId) && isValidChatThread(incoming()) &&
+        incoming().thread_id == threadId &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().owner_uid == request.auth.uid);
+      allow update: if isVerified() && isValidId(threadId) && isValidChatThread(incoming()) &&
+        incoming().thread_id == existing().thread_id &&
+        incoming().owner_uid == existing().owner_uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (existing().owner_uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['thread_status', 'thread_intent', 'last_message', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(threadId);
+
+      match /messages/{messageId} {
+        allow get: if isVerified() && isValidId(threadId) && isValidId(messageId) &&
+          (isAdmin() || get(/databases/$(database)/documents/chat_threads/$(threadId)).data.owner_uid == request.auth.uid);
+        allow list: if isAdmin() || (isVerified() && resource.data.thread_owner_uid == request.auth.uid);
+        allow create: if isVerified() && isValidId(threadId) && isValidId(messageId) && isValidChatMessage(incoming()) &&
+          incoming().chat_message_id == messageId &&
+          incoming().thread_id == threadId &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/chat_threads/$(threadId)) &&
+          (
+            isAdmin() ||
+            (get(/databases/$(database)/documents/chat_threads/$(threadId)).data.owner_uid == request.auth.uid &&
+              incoming().thread_owner_uid == request.auth.uid &&
+              incoming().sender_uid == request.auth.uid)
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(threadId) && isValidId(messageId);
+      }
+    }
+
+    // --- Escalations (Human Coordinator Hand-off) ---
+    match /escalations/{escalationId} {
+      allow get: if isVerified() && isValidId(escalationId) && (isAdmin() || existing().created_by_uid == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.created_by_uid == request.auth.uid);
+      allow create: if isVerified() && isValidId(escalationId) && isValidEscalation(incoming()) &&
+        incoming().escalation_id == escalationId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/shipments/$(incoming().shipment_id)) &&
+        (isAdmin() || (incoming().created_by_uid == request.auth.uid && incoming().status == 'open'));
+      allow update: if isVerified() && isValidId(escalationId) && isValidEscalation(incoming()) &&
+        incoming().escalation_id == existing().escalation_id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (existing().created_by_uid == request.auth.uid &&
+            existing().status != 'resolved' &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(escalationId);
+    }
+
+    // --- Push Notifications ---
+    match /notifications/{notificationId} {
+      allow get: if isVerified() && isValidId(notificationId) && (isAdmin() || existing().recipient_id == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.recipient_id == request.auth.uid);
+      allow create: if isVerified() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().notification_id == notificationId &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || incoming().created_by_uid == request.auth.uid);
+      allow update: if isVerified() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().notification_id == existing().notification_id &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (existing().recipient_id == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['is_read']))
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // --- Driver & Customer Ratings ---
+    match /driver_ratings/{ratingId} {
+      allow get: if isVerified() && isValidId(ratingId) && (isAdmin() || existing().rated_by_uid == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && resource.data.rated_by_uid == request.auth.uid);
+      allow create: if isVerified() && isValidId(ratingId) && isValidRating(incoming()) &&
+        incoming().rating_id == ratingId &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || incoming().rated_by_uid == request.auth.uid);
+      allow update: if isAdmin() && isValidId(ratingId) && isValidRating(incoming()) &&
+        incoming().rating_id == existing().rating_id &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(ratingId);
+    }
+  }
+}

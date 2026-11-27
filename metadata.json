@@ -1,0 +1,11 @@
+{
+  "name": "SetuHaul Logistics",
+  "description": "Real-time dock scheduling, voice-activated driver exception assistant, GPS fleet tracking, and concurrency-safe warehouse operations platform for SetuHaul Logistics.",
+  "requestFramePermissions": [
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
